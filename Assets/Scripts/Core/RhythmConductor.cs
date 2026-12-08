@@ -16,7 +16,7 @@ namespace VRRhythmBeat.Core
         [SerializeField] private BeatmapData beatmap;
         [SerializeField] private NotePooler notePooler;
         [SerializeField] private JudgmentManager judgmentManager;
-        [SerializeField] private Transform[] laneParents = new Transform[6];
+        [SerializeField] private Transform[] laneParents = new Transform[4];
 
         [Header("Track Geometry (Local Z of Each Lane)")]
         [Tooltip("노드가 소실점(먼 끝)에서 나타나는 Local Z 좌표")]
@@ -32,15 +32,21 @@ namespace VRRhythmBeat.Core
         [SerializeField] private float noteSpeed = 8.0f;
 
         [Header("Playback Settings")]
+        [SerializeField, Range(0f, 1f)] private float bgmVolume = 0.35f;
         [SerializeField] private bool autoStartOnPlay = true;
-        [Tooltip("PlayScheduled 호출 전 오디오 스레드 준비 및 선행 스폰 여유 시간(초)")]
-        [SerializeField] private double startDelaySeconds = 1.5;
+        [Tooltip("PlayScheduled 호출 전 오디오 스레드 준비 여유 시간(초)")]
+        [SerializeField] private double startDelaySeconds = 0.25;
         [Tooltip("곡이 끝난 뒤 결과 씬(04_Result)으로 자동 전환되기 전 대기 시간(초)")]
         [SerializeField] private float resultTransitionDelay = 1.8f;
         [SerializeField] private bool autoLoadResultSceneOnFinish = true;
 
         /// <summary>현재 곡의 절대 재생 위치(초, dspTime 기준).</summary>
         public double SongPosition { get; private set; }
+
+        /// <summary>채보의 첫 번째 노트 타격 시각(초). HUD 카운트다운 표시에 사용됩니다.</summary>
+        public double FirstNoteTime => (beatmap != null && beatmap.notes != null && beatmap.notes.Count > 0)
+            ? beatmap.notes[0].targetTime
+            : 3.0;
 
         /// <summary>노드가 지평선(스폰 끝)에서 타격 버튼까지 도달하는 데 걸리는 시간(초).</summary>
         public double ApproachTime => GetTrackTravelDistance() / Mathf.Max(0.1f, noteSpeed);
@@ -62,6 +68,19 @@ namespace VRRhythmBeat.Core
             return Mathf.Max(1f, spawnLocalZ - hitButtonLocalZ);
         }
 
+        /// <summary>현재 곡의 진행률 (0.0 ~ 1.0).</summary>
+        public float Progress01
+        {
+            get
+            {
+                double span = Math.Max(1.0, _songEndTime - _songStartOffset);
+                return Mathf.Clamp01((float)((SongPosition - _songStartOffset) / span));
+            }
+        }
+
+        public double ElapsedDisplaySeconds => Math.Max(0.0, SongPosition - _songStartOffset);
+        public double TotalDisplaySeconds => Math.Max(1.0, _songEndTime - _songStartOffset);
+
         public bool IsPlaying { get; private set; }
         public bool IsPaused { get; private set; }
         public BeatmapData Beatmap => beatmap;
@@ -73,9 +92,13 @@ namespace VRRhythmBeat.Core
         private double _pauseStartDspTime;
         private double _totalPausedDuration;
         private int _nextSpawnIndex;
-        private double _songDuration;
+        private double _songStartOffset;
+        private double _songEndTime;
         private bool _waitingForResultTransition;
         private float _resultTransitionTimer;
+        private bool _audioPlaybackStarted;
+        private int _lastAudioTimeSamples;
+        private float _audioStallTimer;
 
         private void Awake()
         {
@@ -84,11 +107,22 @@ namespace VRRhythmBeat.Core
                 bgmSource = GetComponent<AudioSource>();
             }
 
+            // 전역 AudioListener 음소거/일시정지 및 Unity 에디터 Game뷰 Mute Audio 강제 해제
+#if UNITY_EDITOR
+            if (UnityEditor.EditorUtility.audioMasterMute)
+            {
+                UnityEditor.EditorUtility.audioMasterMute = false;
+                Debug.Log("[RhythmConductor] Unity 에디터 Game 뷰 'Mute Audio'가 켜져 있어 자동으로 해제했습니다.");
+            }
+#endif
+            HighScoreStore.ApplyMasterVolumeToAudioListener();
+
             bgmSource.playOnAwake = false;
             bgmSource.loop = false;
             bgmSource.spatialBlend = 0f; // BGM은 거리 감쇠 없는 선명한 2D 스테레오로 출력
-            bgmSource.volume = 0.95f;
+            bgmSource.volume = bgmVolume;
             bgmSource.mute = false;
+            bgmSource.ignoreListenerPause = true;
             bgmSource.bypassEffects = true;
             bgmSource.bypassListenerEffects = true;
             bgmSource.bypassReverbZones = true;
@@ -109,7 +143,9 @@ namespace VRRhythmBeat.Core
         }
 
         /// <summary>
-        /// AudioSettings.dspTime + PlayScheduled로 음악과 노트 스폰을 밀리초 단위로 동기화 시작합니다.
+        /// AudioSettings.dspTime 기반 절대 시간 동기화로 음악과 4레일 노트 스폰을 시작합니다.
+        /// Unity 6에서 Vorbis + PlayScheduled가 무음으로 멈추는 현상을 방지하기 위해
+        /// DecompressOnLoad + 직접 Play() + timeSamples 워치독으로 100% 출력을 보장합니다.
         /// </summary>
         public void StartSong()
         {
@@ -123,7 +159,6 @@ namespace VRRhythmBeat.Core
 
             beatmap.SortNotesByTime();
 
-            // 기존 진행 중이던 노트/점수 초기화
             if (judgmentManager != null)
             {
                 judgmentManager.ResetState();
@@ -134,15 +169,24 @@ namespace VRRhythmBeat.Core
             IsPaused = false;
             _waitingForResultTransition = false;
             _resultTransitionTimer = 0f;
+            _audioPlaybackStarted = false;
+            _lastAudioTimeSamples = -1;
+            _audioStallTimer = 0f;
 
-            // 노드가 소실점에서 버튼까지 이동할 시간(ApproachTime)이 첫 노트보다 길어도 자연스럽게 스폰되도록 여유 확보
-            double firstNoteTime = beatmap.notes[0].targetTime;
-            double requiredLeadIn = Math.Max(startDelaySeconds, ApproachTime - firstNoteTime + 0.25);
+            _songStartOffset = Math.Max(0.0, beatmap.songStartOffsetSeconds);
+            double clipLen = bgmSource.clip != null ? bgmSource.clip.length : (beatmap.notes[beatmap.notes.Count - 1].targetTime + 3.0);
+            _songEndTime = (beatmap.songEndTimeSeconds > _songStartOffset + 1.0)
+                ? Math.Min(clipLen, beatmap.songEndTimeSeconds)
+                : clipLen;
+
+            // 노드가 지평선에서 버튼까지 이동할 시간(ApproachTime)이 첫 노트 여유보다 길면 자동 보정
+            double firstNoteRelative = beatmap.notes[0].targetTime - _songStartOffset;
+            double requiredLeadIn = Math.Max(startDelaySeconds, ApproachTime - firstNoteRelative + 0.25);
 
             _dspSongStartTime = AudioSettings.dspTime + requiredLeadIn;
-            _songDuration = bgmSource.clip != null ? bgmSource.clip.length : (beatmap.notes[beatmap.notes.Count - 1].targetTime + 3.0);
 
-            // preloadAudioData가 꺼져 있어 PlayScheduled가 무음으로 실패하는 현상을 원천 차단
+            HighScoreStore.ApplyMasterVolumeToAudioListener();
+
             if (bgmSource.clip != null && bgmSource.clip.loadState != AudioDataLoadState.Loaded)
             {
                 bgmSource.clip.LoadAudioData();
@@ -150,13 +194,49 @@ namespace VRRhythmBeat.Core
 
             bgmSource.Stop();
             bgmSource.spatialBlend = 0f;
-            bgmSource.volume = 0.95f;
+            bgmSource.volume = bgmVolume;
             bgmSource.mute = false;
-            bgmSource.PlayScheduled(_dspSongStartTime);
+            bgmSource.ignoreListenerPause = true;
 
-            SongPosition = AudioSettings.dspTime - _dspSongStartTime - beatmap.audioOffsetSeconds;
+            double totalOffset = beatmap.audioOffsetSeconds + HighScoreStore.GetUserAudioOffsetSeconds();
+            SongPosition = _songStartOffset + (AudioSettings.dspTime - _dspSongStartTime) - totalOffset;
             IsPlaying = true;
             OnSongStarted?.Invoke();
+        }
+
+        private void BeginDirectAudioPlayback(double targetSongSeconds)
+        {
+            if (bgmSource == null || bgmSource.clip == null) return;
+
+            if (bgmSource.clip.loadState != AudioDataLoadState.Loaded)
+            {
+                bgmSource.clip.LoadAudioData();
+            }
+
+#if UNITY_EDITOR
+            if (UnityEditor.EditorUtility.audioMasterMute)
+            {
+                UnityEditor.EditorUtility.audioMasterMute = false;
+            }
+#endif
+            HighScoreStore.ApplyMasterVolumeToAudioListener();
+            bgmSource.spatialBlend = 0f;
+            bgmSource.volume = bgmVolume;
+            bgmSource.mute = false;
+
+            float safeTime = Mathf.Clamp((float)targetSongSeconds, 0f, Mathf.Max(0f, bgmSource.clip.length - 0.1f));
+            bgmSource.Stop();
+            bgmSource.time = safeTime;
+            bgmSource.Play();
+
+            // 실제 Play()가 호출된 순간을 기준으로 dspTime 영점을 미세 동기화
+            double totalOffset = beatmap.audioOffsetSeconds + HighScoreStore.GetUserAudioOffsetSeconds();
+            _dspSongStartTime = AudioSettings.dspTime - (safeTime - _songStartOffset) - _totalPausedDuration - totalOffset;
+            _audioPlaybackStarted = true;
+            _lastAudioTimeSamples = bgmSource.timeSamples;
+            _audioStallTimer = 0f;
+
+            Debug.Log($"[RhythmConductor] BGM Started: '{bgmSource.clip.name}' @ {safeTime:F2}s (loadState={bgmSource.clip.loadState}, isPlaying={bgmSource.isPlaying}, vol={bgmSource.volume:F2})");
         }
 
         public void PauseSong()
@@ -164,7 +244,10 @@ namespace VRRhythmBeat.Core
             if (!IsPlaying || IsPaused) return;
             IsPaused = true;
             _pauseStartDspTime = AudioSettings.dspTime;
-            bgmSource.Pause();
+            if (bgmSource != null && bgmSource.isPlaying)
+            {
+                bgmSource.Pause();
+            }
         }
 
         public void ResumeSong()
@@ -172,7 +255,10 @@ namespace VRRhythmBeat.Core
             if (!IsPlaying || !IsPaused) return;
             _totalPausedDuration += AudioSettings.dspTime - _pauseStartDspTime;
             IsPaused = false;
-            bgmSource.UnPause();
+            if (_audioPlaybackStarted && bgmSource != null)
+            {
+                bgmSource.UnPause();
+            }
         }
 
         public void RestartSong()
@@ -195,21 +281,42 @@ namespace VRRhythmBeat.Core
 
             if (!IsPlaying || IsPaused) return;
 
-            // 핵심: Time.deltaTime 대신 AudioSettings.dspTime으로 절대 위치 산출
-            SongPosition = AudioSettings.dspTime - _dspSongStartTime - _totalPausedDuration - beatmap.audioOffsetSeconds;
+            // 핵심: Time.deltaTime 대신 AudioSettings.dspTime + 유저 싱크 오프셋으로 절대 위치 산출
+            double totalOffset = beatmap.audioOffsetSeconds + HighScoreStore.GetUserAudioOffsetSeconds();
+            SongPosition = _songStartOffset + (AudioSettings.dspTime - _dspSongStartTime - _totalPausedDuration) - totalOffset;
 
-            // AudioClip 비동기 로딩 지연으로 PlayScheduled 시점을 놓쳤을 때의 자동 복구 안전장치
-            if (bgmSource != null && bgmSource.clip != null && !bgmSource.isPlaying &&
-                SongPosition >= 0.05 && SongPosition < _songDuration - 0.5)
+            // 리드인 종료 시점에 직접 Play()로 확실하게 오디오 출력 시작
+            if (!_audioPlaybackStarted && AudioSettings.dspTime >= _dspSongStartTime)
             {
-                if (bgmSource.clip.loadState == AudioDataLoadState.Unloaded)
+                BeginDirectAudioPlayback(Math.Max(_songStartOffset, SongPosition));
+            }
+            else if (_audioPlaybackStarted && bgmSource != null && bgmSource.clip != null &&
+                     SongPosition >= _songStartOffset && SongPosition < _songEndTime - 0.5)
+            {
+                // 오디오 워치독: isPlaying이 꺼졌거나 timeSamples가 0.35초 이상 진행되지 않으면 즉시 복구
+                int curSamples = bgmSource.timeSamples;
+                if (!bgmSource.isPlaying || curSamples == _lastAudioTimeSamples)
                 {
-                    bgmSource.clip.LoadAudioData();
+                    _audioStallTimer += Time.unscaledDeltaTime;
+                    if (_audioStallTimer >= 0.35f)
+                    {
+                        BeginDirectAudioPlayback(SongPosition);
+                    }
                 }
-                if (bgmSource.clip.loadState == AudioDataLoadState.Loaded)
+                else
                 {
-                    bgmSource.time = Mathf.Clamp((float)SongPosition, 0f, bgmSource.clip.length - 0.05f);
-                    bgmSource.Play();
+                    _lastAudioTimeSamples = curSamples;
+                    _audioStallTimer = 0f;
+                }
+            }
+
+            // 60초 쇼케이스 등 부분 재생 종료 구간 도달 시 오디오 부드럽게 페이드아웃
+            if (beatmap.songEndTimeSeconds > 0.0 && bgmSource != null && bgmSource.isPlaying)
+            {
+                double remainToEnd = _songEndTime - SongPosition;
+                if (remainToEnd < 1.5)
+                {
+                    bgmSource.volume = Mathf.Clamp01((float)(remainToEnd / 1.5)) * bgmVolume;
                 }
             }
 
@@ -220,11 +327,12 @@ namespace VRRhythmBeat.Core
                 judgmentManager.UpdateActiveNotes(SongPosition);
             }
 
-            // 모든 노트가 처리되고 곡 길이가 지나면 종료 이벤트 발생 및 결과 씬 전환 예약
+            // 모든 노트가 처리되고 종료 시각에 도달하면 결과 씬 전환 예약
             bool allSpawned = _nextSpawnIndex >= beatmap.notes.Count;
             bool noActiveNotes = judgmentManager == null || judgmentManager.ActiveNoteCount == 0;
-            if (allSpawned && noActiveNotes && SongPosition >= _songDuration + 0.5)
+            if (allSpawned && noActiveNotes && SongPosition >= _songEndTime)
             {
+                if (bgmSource != null && bgmSource.isPlaying) bgmSource.Stop();
                 IsPlaying = false;
                 OnSongFinished?.Invoke();
 
@@ -268,12 +376,16 @@ namespace VRRhythmBeat.Core
                     break;
                 }
 
-                SpawnSingleNote(noteData);
+                // 인접 노트와 0.025초 이내로 겹치면 양손 동시타(골드 하이라이트) 판별
+                bool isSimul = (_nextSpawnIndex > 0 && Math.Abs(noteData.targetTime - beatmap.notes[_nextSpawnIndex - 1].targetTime) < 0.025)
+                            || (_nextSpawnIndex + 1 < beatmap.notes.Count && Math.Abs(beatmap.notes[_nextSpawnIndex + 1].targetTime - noteData.targetTime) < 0.025);
+
+                SpawnSingleNote(noteData, isSimul);
                 _nextSpawnIndex++;
             }
         }
 
-        private void SpawnSingleNote(NoteData noteData)
+        private void SpawnSingleNote(NoteData noteData, bool isSimultaneous)
         {
             int lane = noteData.laneIndex;
             if (lane < 0 || lane >= laneParents.Length || laneParents[lane] == null)
@@ -291,7 +403,8 @@ namespace VRRhythmBeat.Core
                 hitButtonLocalZ,
                 noteLocalY,
                 noteSpeed,
-                SongPosition);
+                SongPosition,
+                isSimultaneous);
 
             judgmentManager.RegisterActiveNote(lane, note);
         }
@@ -329,6 +442,11 @@ namespace VRRhythmBeat.Core
         /// <summary>
         /// 에디터 셋업 도구가 씬의 레일/매니저 참조를 일괄 연결할 때 사용합니다.
         /// </summary>
+        public void SetAutoStart(bool autoStart)
+        {
+            autoStartOnPlay = autoStart;
+        }
+
         public void ConfigureReferences(
             BeatmapData beatmapAsset,
             NotePooler pooler,
@@ -339,6 +457,16 @@ namespace VRRhythmBeat.Core
             float localY,
             float speed)
         {
+            bgmSource = GetComponent<AudioSource>();
+            if (bgmSource != null)
+            {
+                bgmSource.playOnAwake = false;
+                bgmSource.loop = false;
+                bgmSource.spatialBlend = 0f;
+                bgmSource.volume = bgmVolume;
+                bgmSource.clip = beatmapAsset != null ? beatmapAsset.audioClip : null;
+            }
+
             beatmap = beatmapAsset;
             notePooler = pooler;
             judgmentManager = manager;

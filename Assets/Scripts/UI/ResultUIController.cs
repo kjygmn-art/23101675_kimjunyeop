@@ -24,33 +24,45 @@ namespace VRRhythmBeat.UI
         [SerializeField] private Button songSelectButton;
         [SerializeField] private Button lobbyButton;
 
+        [Header("Audio")]
+        [SerializeField] private AudioClip customFanfareClip;
+        [SerializeField] private AudioClip customClickClip;
+
         private AudioSource _sfxSource;
         private AudioClip _fanfareClip;
+        private AudioClip _clickClip;
 
         private void Awake()
         {
             _sfxSource = GetComponent<AudioSource>();
             _sfxSource.playOnAwake = false;
-            _fanfareClip = ProceduralAudioFactory.CreateNoteHitChimeSfx(true);
+            _sfxSource.spatialBlend = 0f;
+            _fanfareClip = customFanfareClip != null ? customFanfareClip : ProceduralAudioFactory.CreateNoteHitChimeSfx(true);
+            _clickClip = customClickClip != null ? customClickClip : _fanfareClip;
 
             if (retryButton != null) retryButton.onClick.AddListener(OnClickRetry);
             if (songSelectButton != null) songSelectButton.onClick.AddListener(OnClickSongSelect);
             if (lobbyButton != null) lobbyButton.onClick.AddListener(OnClickLobby);
         }
 
-        private void Start()
+        private void OnEnable()
         {
             PlayResultData result;
+            bool isNewRecord = false;
             if (GameSessionManager.HasInstance && GameSessionManager.Instance.HasResult)
             {
                 result = GameSessionManager.Instance.LastResult;
+                if (GameSessionManager.Instance.ConsumePendingResultSave())
+                {
+                    isNewRecord = HighScoreStore.SaveResult(result);
+                }
             }
             else
             {
-                // 결과 씬을 단독 실행해 레이아웃을 확인할 때의 기본 표시값
+                // 결과 패널을 단독 확인할 때의 기본 표시값
                 result = new PlayResultData
                 {
-                    songTitle = "Canon in D - VR Arcade",
+                    songTitle = "Fade - VR Arcade",
                     difficultyLabel = "NORMAL",
                     score = 0,
                     maxCombo = 0,
@@ -60,11 +72,11 @@ namespace VRRhythmBeat.UI
                 };
             }
 
-            DisplayResult(result);
+            DisplayResult(result, isNewRecord);
 
             if (_sfxSource != null && _fanfareClip != null)
             {
-                _sfxSource.PlayOneShot(_fanfareClip, 0.7f);
+                _sfxSource.PlayOneShot(_fanfareClip, 0.35f);
             }
         }
 
@@ -78,11 +90,12 @@ namespace VRRhythmBeat.UI
             else if (kb.escapeKey.wasPressedThisFrame) OnClickLobby();
         }
 
-        private void DisplayResult(PlayResultData result)
+        private void DisplayResult(PlayResultData result, bool isNewRecord)
         {
             if (songHeaderText != null)
             {
-                songHeaderText.text = $"{result.songTitle}  [{result.difficultyLabel}]";
+                songHeaderText.text = $"{result.songTitle}   |   {result.difficultyLabel}";
+                songHeaderText.color = SongSelectUIController.GetDifficultyColor(result.difficultyLabel);
             }
 
             string grade = result.Grade;
@@ -94,7 +107,9 @@ namespace VRRhythmBeat.UI
 
             if (scoreText != null)
             {
-                scoreText.text = $"FINAL SCORE   {result.score:N0}";
+                scoreText.text = isNewRecord
+                    ? $"FINAL SCORE   {result.score:N0}   <color=#F2D479>NEW RECORD!</color>"
+                    : $"FINAL SCORE   {result.score:N0}";
             }
 
             if (accuracyText != null)
@@ -113,26 +128,29 @@ namespace VRRhythmBeat.UI
         {
             switch (grade)
             {
-                case "S+": return new Color(1.0f, 0.90f, 0.20f);
-                case "S":  return new Color(0.25f, 0.92f, 1.0f);
-                case "A":  return new Color(0.30f, 1.0f, 0.50f);
-                case "B":  return new Color(1.0f, 0.65f, 0.20f);
-                default:   return new Color(0.85f, 0.45f, 0.45f);
+                case "S+": return new Color(0.95f, 0.84f, 0.46f);
+                case "S":  return new Color(0.50f, 0.84f, 0.96f);
+                case "A":  return new Color(0.48f, 0.84f, 0.66f);
+                case "B":  return new Color(0.90f, 0.68f, 0.44f);
+                default:   return new Color(0.84f, 0.56f, 0.54f);
             }
         }
 
         public void OnClickRetry()
         {
+            if (_sfxSource != null && _clickClip != null) _sfxSource.PlayOneShot(_clickClip, 0.34f);
             GameSessionManager.Instance.StartSelectedSong();
         }
 
         public void OnClickSongSelect()
         {
+            if (_sfxSource != null && _clickClip != null) _sfxSource.PlayOneShot(_clickClip, 0.34f);
             GameSessionManager.Instance.GoToSongSelect();
         }
 
         public void OnClickLobby()
         {
+            if (_sfxSource != null && _clickClip != null) _sfxSource.PlayOneShot(_clickClip, 0.34f);
             GameSessionManager.Instance.GoToLobby();
         }
 
@@ -144,7 +162,9 @@ namespace VRRhythmBeat.UI
             TMP_Text breakdown,
             Button retry,
             Button select,
-            Button lobby)
+            Button lobby,
+            AudioClip fanfareSfx = null,
+            AudioClip clickSfx = null)
         {
             songHeaderText = header;
             gradeText = grade;
@@ -154,6 +174,8 @@ namespace VRRhythmBeat.UI
             retryButton = retry;
             songSelectButton = select;
             lobbyButton = lobby;
+            if (fanfareSfx != null) customFanfareClip = fanfareSfx;
+            if (clickSfx != null) customClickClip = clickSfx;
         }
     }
 }

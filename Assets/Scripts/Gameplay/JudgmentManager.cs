@@ -17,16 +17,20 @@ namespace VRRhythmBeat.Gameplay
     [RequireComponent(typeof(AudioSource))]
     public class JudgmentManager : MonoBehaviour
     {
-        public const int LaneCount = 6;
+        public const int LaneCount = 4;
 
         [Header("Core References")]
         [SerializeField] private NotePooler notePooler;
         [SerializeField] private VfxPooler vfxPooler;
         [SerializeField] private HitPadButton[] hitPads = new HitPadButton[LaneCount];
 
-        [Header("Z-Axis Distance Judgment Thresholds (Meters)")]
-        [SerializeField] private float perfectThresholdZ = 0.3f;
-        [SerializeField] private float goodThresholdZ = 0.6f;
+        [Header("Time-Based Judgment Windows (Seconds, Scroll-Speed Independent)")]
+        [Tooltip("Perfect 판정 허용 오차(초) — VR 물리 프레임(50Hz)을 고려한 ±68ms")]
+        [SerializeField] private float perfectWindowSeconds = 0.068f;
+        [Tooltip("Good 판정 허용 오차(초) — ±135ms")]
+        [SerializeField] private float goodWindowSeconds = 0.135f;
+
+        private double _currentSongPosition;
 
         [Header("Scoring")]
         [SerializeField] private int perfectScore = 100;
@@ -38,7 +42,7 @@ namespace VRRhythmBeat.Gameplay
         [SerializeField] private AudioClip perfectChimeClip;
         [Tooltip("비워두면 내장된 경쾌한 Good 전자음이 자동 생성됩니다.")]
         [SerializeField] private AudioClip goodChimeClip;
-        [SerializeField, Range(0f, 1f)] private float hitChimeVolume = 0.85f;
+        [SerializeField, Range(0f, 1f)] private float hitChimeVolume = 0.42f;
 
         // 레일 0~5별 현재 주행 중인 활성 노드 리스트 (시간순 정렬 유지)
         private readonly List<NoteController>[] _laneActiveNotes = new List<NoteController>[LaneCount];
@@ -50,6 +54,9 @@ namespace VRRhythmBeat.Gameplay
         public int GoodCount { get; private set; }
         public int MissCount { get; private set; }
         public int ActiveNoteCount { get; private set; }
+
+        /// <summary>콤보 피버 점수 배수 (20콤보 이상 x2, 50콤보 이상 x4).</summary>
+        public int ScoreMultiplier => Combo >= 50 ? 4 : (Combo >= 20 ? 2 : 1);
 
         public event Action<JudgmentType, int, float> OnJudgment; // (판정, 레일번호, Z오차)
         public event Action<int, int, int> OnScoreUpdated;        // (점수, 현재콤보, 최대콤보)
@@ -157,10 +164,11 @@ namespace VRRhythmBeat.Gameplay
         /// </summary>
         public void UpdateActiveNotes(double songPosition)
         {
+            _currentSongPosition = songPosition;
+
             for (int lane = 0; lane < LaneCount; lane++)
             {
                 List<NoteController> list = _laneActiveNotes[lane];
-                if (list.Count == 0) continue;
 
                 // 1) 모든 노드 위치 동기화
                 for (int i = 0; i < list.Count; i++)
@@ -168,11 +176,12 @@ namespace VRRhythmBeat.Gameplay
                     list[i].SyncPosition(songPosition);
                 }
 
-                // 2) 타격선 뒤쪽(-goodThresholdZ 미만)으로 지나간 선두 노드 강제 Miss 검사
+                // 2) 시간 기반 강제 Miss 검사 (타격 시각으로부터 goodWindowSeconds 이상 지나간 선두 노트)
                 while (list.Count > 0)
                 {
                     NoteController frontNote = list[0];
-                    if (frontNote.SignedDistanceToHitPad < -goodThresholdZ)
+                    double lateSeconds = songPosition - frontNote.TargetTime;
+                    if (lateSeconds > goodWindowSeconds)
                     {
                         list.RemoveAt(0);
                         ActiveNoteCount = Mathf.Max(0, ActiveNoteCount - 1);
@@ -182,19 +191,34 @@ namespace VRRhythmBeat.Gameplay
                             notePooler.ReturnNote(frontNote);
                         }
 
-                        ApplyMiss(lane, Mathf.Abs(frontNote.SignedDistanceToHitPad));
+                        ApplyMiss(lane, -(float)lateSeconds);
                     }
                     else
                     {
                         break;
                     }
                 }
+
+                // 3) 노트 접근 예고 글로우 (빈 레일이 되었을 때도 반드시 0으로 초기화해 발광 고착 버그 차단!)
+                if (hitPads != null && lane < hitPads.Length && hitPads[lane] != null)
+                {
+                    float approachGlow = 0f;
+                    if (list.Count > 0)
+                    {
+                        float d = list[0].SignedDistanceToHitPad;
+                        if (d >= -0.2f && d <= 2.2f)
+                        {
+                            approachGlow = Mathf.Clamp01(1f - Mathf.Max(0f, d) / 2.2f);
+                        }
+                    }
+                    hitPads[lane].SetApproachGlow(approachGlow);
+                }
             }
         }
 
         /// <summary>
-        /// Step 3: 주황색 버튼(HitPadButton)이 눌린 정확한 프레임에 호출되는 레일 진행 거리 판정 메서드.
-        /// 곡선 아치 레일에서도 6개 레일 모두 동일한 0.3m(Perfect) / 0.6m(Good) 판정 폭을 보장합니다.
+        /// 스크롤 속도에 무관한 시간(ms) 기반 정밀 판정 메서드.
+        /// signedTimeError > 0: FAST(빠름), < 0: SLOW(느림).
         /// </summary>
         public void EvaluateLaneHit(int laneIndex, HitPadButton hitButton, StickController stick)
         {
@@ -203,24 +227,24 @@ namespace VRRhythmBeat.Gameplay
             List<NoteController> list = _laneActiveNotes[laneIndex];
             if (list.Count == 0)
             {
-                // 노드가 없는 허공 타격: 콤보 유지, 무시
                 return;
             }
 
             NoteController frontNote = list[0];
-            float error = Mathf.Abs(frontNote.SignedDistanceToHitPad);
+            float signedTimeError = (float)(frontNote.TargetTime - _currentSongPosition);
+            float absTimeError = Mathf.Abs(signedTimeError);
 
-            if (error <= perfectThresholdZ)
+            if (absTimeError <= perfectWindowSeconds)
             {
-                ConsumeNoteAndReward(laneIndex, frontNote, JudgmentType.Perfect, error, hitButton.transform.position);
+                ConsumeNoteAndReward(laneIndex, frontNote, JudgmentType.Perfect, signedTimeError, absTimeError, hitButton);
             }
-            else if (error <= goodThresholdZ)
+            else if (absTimeError <= goodWindowSeconds)
             {
-                ConsumeNoteAndReward(laneIndex, frontNote, JudgmentType.Good, error, hitButton.transform.position);
+                ConsumeNoteAndReward(laneIndex, frontNote, JudgmentType.Good, signedTimeError, absTimeError, hitButton);
             }
             else
             {
-                // 오차 > 0.6f: 허공 타격 (무시, 콤보는 끊기지 않음, 노드 유지)
+                // 허용 시간 밖 허공 타격: 무시, 콤보 유지
             }
         }
 
@@ -228,24 +252,32 @@ namespace VRRhythmBeat.Gameplay
             int laneIndex,
             NoteController note,
             JudgmentType judgment,
+            float signedDist,
             float error,
-            Vector3 hitWorldPos)
+            HitPadButton hitButton)
         {
             _laneActiveNotes[laneIndex].RemoveAt(0);
             ActiveNoteCount = Mathf.Max(0, ActiveNoteCount - 1);
 
             bool isPerfect = judgment == JudgmentType.Perfect;
-            Score += isPerfect ? perfectScore : goodScore;
             Combo++;
             if (Combo > MaxCombo) MaxCombo = Combo;
+
+            int basePts = isPerfect ? perfectScore : goodScore;
+            Score += basePts * ScoreMultiplier;
 
             if (isPerfect) PerfectCount++;
             else GoodCount++;
 
-            // 2차 피드백: 파란색(Perfect) / 초록색(Good) 파티클 폭발 + 맑고 경쾌한 전자음
+            // 2차 피드백: 파란색(Perfect) / 초록색(Good) 패드 점멸 + 파티클 + 원형 파장 링 + 전자음
+            if (hitButton != null)
+            {
+                hitButton.FlashJudgment(isPerfect);
+            }
+
             if (vfxPooler != null)
             {
-                vfxPooler.PlayHitBurst(note.transform.position, isPerfect);
+                vfxPooler.PlayHitBurst(hitButton.transform.position, isPerfect, hitButton.transform.rotation);
             }
 
             if (hitSfxSource != null)
@@ -263,7 +295,7 @@ namespace VRRhythmBeat.Gameplay
                 notePooler.ReturnNote(note);
             }
 
-            OnJudgment?.Invoke(judgment, laneIndex, error);
+            OnJudgment?.Invoke(judgment, laneIndex, signedDist);
             OnScoreUpdated?.Invoke(Score, Combo, MaxCombo);
         }
 
@@ -272,15 +304,28 @@ namespace VRRhythmBeat.Gameplay
             MissCount++;
             Combo = 0;
 
+            if (hitPads != null && laneIndex >= 0 && laneIndex < hitPads.Length && hitPads[laneIndex] != null)
+            {
+                hitPads[laneIndex].FlashMiss();
+            }
+
             OnJudgment?.Invoke(JudgmentType.Miss, laneIndex, error);
             OnScoreUpdated?.Invoke(Score, Combo, MaxCombo);
         }
 
-        public void ConfigureReferences(NotePooler pooler, VfxPooler vfx, HitPadButton[] pads)
+        public void ConfigureReferences(NotePooler pooler, VfxPooler vfx, HitPadButton[] pads, AudioClip customPerfectClip = null, AudioClip customGoodClip = null)
         {
+            hitSfxSource = GetComponent<AudioSource>();
+            if (hitSfxSource != null)
+            {
+                hitSfxSource.playOnAwake = false;
+                hitSfxSource.spatialBlend = 0f;
+            }
             notePooler = pooler;
             vfxPooler = vfx;
             hitPads = pads;
+            if (customPerfectClip != null) perfectChimeClip = customPerfectClip;
+            if (customGoodClip != null) goodChimeClip = customGoodClip;
         }
     }
 }

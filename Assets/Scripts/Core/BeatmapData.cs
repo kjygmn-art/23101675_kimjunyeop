@@ -14,7 +14,7 @@ namespace VRRhythmBeat.Core
         public string artist = "Johann Pachelbel";
         public string difficultyLabel = "NORMAL";
         [TextArea(2, 3)]
-        public string description = "6레일 U자형 입체 궤도에서 캐논의 선율을 온몸으로 타격하는 스탠다드 채보";
+        public string description = "4레일 반원 아크 궤도에서 원곡 리듬에 맞춰 타격하는 스탠다드 채보";
         public float bpm = 90f;
         public float recommendedNoteSpeed = 8.0f;
 
@@ -23,6 +23,13 @@ namespace VRRhythmBeat.Core
 
         [Tooltip("오디오 출력 지연 보정값(초). 노트가 음악보다 늦게 느껴지면 음수, 빠르면 양수로 미세 조정")]
         public double audioOffsetSeconds = 0.0;
+
+        [Header("Partial / Showcase Playback Range (0 = Full Song)")]
+        [Tooltip("곡 중간 하이라이트(예: 72초)부터 시작할 때 사용. 0이면 처음부터 재생")]
+        public double songStartOffsetSeconds = 0.0;
+
+        [Tooltip("곡 종료 시각(초). 0이면 음원 끝까지 재생")]
+        public double songEndTimeSeconds = 0.0;
 
         [Header("Chart Notes (Sorted by TargetTime)")]
         public List<NoteData> notes = new List<NoteData>();
@@ -34,17 +41,49 @@ namespace VRRhythmBeat.Core
         }
 
         /// <summary>
+        /// 기말고사 발표·시연용 60초 하이라이트 채보:
+        /// NCS_Fade.wav의 프리드롭 빌드업(72초) ~ DROP 1(80~122.67초) ~ 여운(128초)을 56초에 응축!
+        /// </summary>
+        [ContextMenu("Populate Fade (60s SHOWCASE)")]
+        public void PopulateFadeShowcase60s(AudioClip clip = null)
+        {
+            songTitle = "FADE";
+            artist = "Alan Walker";
+            difficultyLabel = "DEMO 60s";
+            description = "0:55 Highlight  |  Drop 1";
+            bpm = FadeBeatmapLibrary.FadeBpm;
+            recommendedNoteSpeed = 8.0f;
+            audioOffsetSeconds = 0.0;
+            songStartOffsetSeconds = 72.0;
+            songEndTimeSeconds = 126.5;
+            if (clip != null) audioClip = clip;
+
+            List<NoteData> fullNormal = FadeBeatmapLibrary.BuildNormalNotes();
+            notes = new List<NoteData>();
+            for (int i = 0; i < fullNormal.Count; i++)
+            {
+                double t = fullNormal[i].targetTime;
+                // 시작 직후 2.6초 여유를 두고 첫 노트가 등장하도록 74.667초(Bar 28) ~ 124.0초 구간 추출
+                if (t >= 74.6 && t <= 124.1)
+                {
+                    notes.Add(fullNormal[i]);
+                }
+            }
+            SortNotesByTime();
+        }
+
+        /// <summary>
         /// NCS_Fade.wav (Alan Walker - Fade, 90 BPM) 실음원 분석 기반 EASY 채보.
         /// </summary>
         [ContextMenu("Populate Fade (EASY)")]
         public void PopulateFadeEasy(AudioClip clip = null)
         {
-            songTitle = "Fade - Gentle Flow";
-            artist = "Alan Walker [NCS Release]";
+            songTitle = "FADE";
+            artist = "Alan Walker";
             difficultyLabel = "EASY";
-            description = "Fade의 90 BPM 메인 멜로디와 킥 비트에 맞춰 6레일 완만 아크를 편안히 즐기는 입문 채보";
+            description = "Balanced Rhythm  |  Light Doubles";
             bpm = FadeBeatmapLibrary.FadeBpm;
-            recommendedNoteSpeed = 6.5f;
+            recommendedNoteSpeed = 7.5f;
             audioOffsetSeconds = 0.0;
             if (clip != null) audioClip = clip;
             notes = FadeBeatmapLibrary.BuildEasyNotes();
@@ -52,17 +91,17 @@ namespace VRRhythmBeat.Core
         }
 
         /// <summary>
-        /// NCS_Fade.wav (Alan Walker - Fade, 90 BPM) 실음원 분석 기반 NORMAL 채보.
+        /// NCS_Fade.wav (Alan Walker - Fade, 90 BPM) 실음원 분석 기반 NORMAL 채보 (기존 Hard 승격).
         /// </summary>
         [ContextMenu("Populate Fade (NORMAL)")]
         public void PopulateFadeNormal(AudioClip clip = null)
         {
-            songTitle = "Fade - VR Arcade";
-            artist = "Alan Walker [NCS Release]";
+            songTitle = "FADE";
+            artist = "Alan Walker";
             difficultyLabel = "NORMAL";
-            description = "인트로 플럭(3.67s), 드롭1(80s), 드롭2 클라이맥스(176s)까지 원곡 파형에 밀착 동기화된 스탠다드 채보";
+            description = "Fast Tempo  |  Double Hits";
             bpm = FadeBeatmapLibrary.FadeBpm;
-            recommendedNoteSpeed = 8.0f;
+            recommendedNoteSpeed = 9.0f;
             audioOffsetSeconds = 0.0;
             if (clip != null) audioClip = clip;
             notes = FadeBeatmapLibrary.BuildNormalNotes();
@@ -70,17 +109,17 @@ namespace VRRhythmBeat.Core
         }
 
         /// <summary>
-        /// NCS_Fade.wav (Alan Walker - Fade, 90 BPM) 실음원 분석 기반 HARD 채보.
+        /// NCS_Fade.wav (Alan Walker - Fade, 90 BPM) 리듬게임 고수 전용 전 비트 프로 HARD 채보.
         /// </summary>
         [ContextMenu("Populate Fade (HARD)")]
         public void PopulateFadeHard(AudioClip clip = null)
         {
-            songTitle = "Fade - Overdrive";
-            artist = "Alan Walker [NCS Release]";
+            songTitle = "FADE";
+            artist = "Alan Walker";
             difficultyLabel = "HARD";
-            description = "드롭 직전 16분음표 스네어 롤, 고속 8분음표 스트림과 양손 동시타가 몰아치는 상급자용 채보";
+            description = "Every Beat  |  Pro 16th Streams";
             bpm = FadeBeatmapLibrary.FadeBpm;
-            recommendedNoteSpeed = 10.0f;
+            recommendedNoteSpeed = 10.5f;
             audioOffsetSeconds = 0.0;
             if (clip != null) audioClip = clip;
             notes = FadeBeatmapLibrary.BuildHardNotes();

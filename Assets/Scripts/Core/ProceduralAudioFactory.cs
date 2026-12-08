@@ -149,6 +149,134 @@ namespace VRRhythmBeat.Core
             return clip;
         }
 
+        /// <summary>
+        /// 로비 화면의 공허함을 없애는 잔잔하고 따뜻한 24초 심리스 루프 트와일라잇 앰비언트 BGM을 생성합니다.
+        /// (Fade와 어울리는 F#m7 - Dmaj7 - Aadd9 - E6 화성 패드 + 은은한 벨 아르페지오 + 부드러운 파도/바람결)
+        /// </summary>
+        public static AudioClip CreateTwilightLobbyAmbientBgm()
+        {
+            const float loopSeconds = 24f;
+            int totalSamples = Mathf.CeilToInt(loopSeconds * SampleRate);
+            float[] left = new float[totalSamples];
+            float[] right = new float[totalSamples];
+
+            // 4개 잔잔한 황혼 코드 (각 6초씩 = 24초 완벽 루프)
+            float[][] chords =
+            {
+                new[] { 185.00f, 220.00f, 277.18f, 329.63f }, // F#m7 (F#3, A3, C#4, E4)
+                new[] { 146.83f, 220.00f, 277.18f, 369.99f }, // Dmaj7 (D3, A3, C#4, F#4)
+                new[] { 220.00f, 277.18f, 329.63f, 493.88f }, // Aadd9 (A3, C#4, E4, B4)
+                new[] { 164.81f, 246.94f, 329.63f, 415.30f }  // E6/Emaj (E3, B3, E4, G#4)
+            };
+
+            // 은은한 멜로디 벨 아르페지오 시퀀스 (1.5초 간격)
+            float[] bellNotes =
+            {
+                554.37f, 659.25f, 440.00f, 369.99f, // F#m7
+                554.37f, 440.00f, 739.99f, 659.25f, // Dmaj7
+                659.25f, 554.37f, 493.88f, 440.00f, // Aadd9
+                493.88f, 415.30f, 329.63f, 440.00f  // E
+            };
+
+            const float chordDur = 6.0f;
+            for (int c = 0; c < chords.Length; c++)
+            {
+                float cStart = c * chordDur;
+                int startIdx = Mathf.FloorToInt(cStart * SampleRate);
+                int endIdx = Mathf.Min(totalSamples, Mathf.FloorToInt((cStart + chordDur) * SampleRate));
+
+                // 부드러운 저음 서브 베이스 + 스테레오 디튠 웜 패드
+                float bassFreq = chords[c][0] * 0.5f;
+                for (int i = startIdx; i < endIdx; i++)
+                {
+                    float localT = (i - startIdx) / (float)SampleRate;
+                    float globalT = i / (float)SampleRate;
+                    float fadeIn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(localT / 1.4f));
+                    float fadeOut = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((chordDur - localT) / 1.6f));
+                    float breath = 0.85f + 0.15f * Mathf.Sin(2f * Mathf.PI * 0.25f * globalT);
+                    float env = fadeIn * fadeOut * breath;
+
+                    float bass = Mathf.Sin(2f * Mathf.PI * bassFreq * globalT) * 0.20f;
+                    float padL = bass;
+                    float padR = bass;
+
+                    for (int n = 0; n < chords[c].Length; n++)
+                    {
+                        float f = chords[c][n];
+                        // 미세 디튠으로 풍성하고 따뜻한 스테레오 패드 질감 생성
+                        float wL = Mathf.Sin(2f * Mathf.PI * (f * 0.9985f) * globalT) * 0.78f
+                                 + Mathf.Sin(2f * Mathf.PI * (f * 2.001f) * globalT) * 0.14f;
+                        float wR = Mathf.Sin(2f * Mathf.PI * (f * 1.0015f) * globalT) * 0.78f
+                                 + Mathf.Sin(2f * Mathf.PI * (f * 1.999f) * globalT) * 0.14f;
+                        padL += wL * 0.135f;
+                        padR += wR * 0.135f;
+                    }
+
+                    left[i] += padL * env;
+                    right[i] += padR * env;
+                }
+            }
+
+            // 잔잔한 트와일라잇 로즈/벨 아르페지오 (좌우 은은하게 패닝)
+            for (int b = 0; b < bellNotes.Length; b++)
+            {
+                float startSec = b * 1.5f + 0.35f;
+                float freq = bellNotes[b];
+                float pan = (b % 2 == 0) ? 0.38f : 0.62f;
+                int startIdx = Mathf.FloorToInt(startSec * SampleRate);
+                int noteSamples = Mathf.FloorToInt(2.6f * SampleRate);
+
+                for (int k = 0; k < noteSamples; k++)
+                {
+                    int idx = (startIdx + k) % totalSamples; // 루프 끝에서 시작점으로 잔향이 자연스럽게 이어짐
+                    float t = k / (float)SampleRate;
+                    float attack = Mathf.Clamp01(t / 0.025f);
+                    float decay = Mathf.Exp(-t * 2.2f);
+                    float shimmer = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.76f
+                                  + Mathf.Sin(2f * Mathf.PI * freq * 2f * t) * 0.18f * Mathf.Exp(-t * 3.5f)
+                                  + Mathf.Sin(2f * Mathf.PI * freq * 3f * t) * 0.06f * Mathf.Exp(-t * 6.0f);
+                    float sample = shimmer * attack * decay * 0.15f;
+                    left[idx] += sample * (1f - pan);
+                    right[idx] += sample * pan;
+                }
+            }
+
+            // 아주 은은한 밤바다 바람결 (저역 필터 노이즈 — 거슬림 없는 벨벳 텍스처)
+            System.Random rng = new System.Random(20141119);
+            float lpL = 0f, lpR = 0f;
+            float maxAbs = 0.001f;
+            for (int i = 0; i < totalSamples; i++)
+            {
+                float globalT = i / (float)SampleRate;
+                float oceanSwell = 0.55f + 0.45f * Mathf.Sin(2f * Mathf.PI * (globalT / 12f));
+                float nL = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float nR = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lpL = lpL * 0.965f + nL * 0.035f;
+                lpR = lpR * 0.965f + nR * 0.035f;
+
+                left[i] += lpL * 0.045f * oceanSwell;
+                right[i] += lpR * 0.045f * oceanSwell;
+
+                float absL = Mathf.Abs(left[i]);
+                float absR = Mathf.Abs(right[i]);
+                if (absL > maxAbs) maxAbs = absL;
+                if (absR > maxAbs) maxAbs = absR;
+            }
+
+            // 스테레오 인터리브 & 부드러운 노멀라이즈 (피크 0.80)
+            float gain = 0.80f / maxAbs;
+            float[] stereoData = new float[totalSamples * 2];
+            for (int i = 0; i < totalSamples; i++)
+            {
+                stereoData[i * 2] = Mathf.Clamp(left[i] * gain, -1f, 1f);
+                stereoData[i * 2 + 1] = Mathf.Clamp(right[i] * gain, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("Procedural_TwilightLobbyAmbient", totalSamples, 2, SampleRate, false);
+            clip.SetData(stereoData, 0);
+            return clip;
+        }
+
         private static void AddPluckTone(float[] buffer, double startSec, double durationSec, float freq, float amplitude)
         {
             int startIdx = Mathf.Max(0, Mathf.FloorToInt((float)(startSec * SampleRate)));

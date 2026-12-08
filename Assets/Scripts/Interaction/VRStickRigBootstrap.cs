@@ -1,162 +1,160 @@
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Attachment;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
 
 namespace VRRhythmBeat.Interaction
 {
     /// <summary>
-    /// 03_Game 씬에서 양손 VR 컨트롤러에 막대기(LeftVRStick / RightVRStick)가
-    /// 반드시 표시·작동하도록 보장하고, PICO 4 Ultra 손목/그립 각도에 자연스럽게 정렬하는 런타임 보정기.
+    /// 영속 XR Origin (XR Rig)의 양손 NearFarInteractor를 XRGrabInteractable 드럼스틱에
+    /// 최적화하여 튜닝합니다.
+    /// - Stick 레이어(Layer 6)를 Near/Far 캐스터에 자동 포함 -> 원거리/근거리 모두 그랩 가능
+    /// - FarAttachMode.Near + MotionStabilizationMode.Never + useManipulationInput=false ->
+    ///   그랩 시 손에 정확히 밀착 고정되어 위치·각도가 절대 틀어지지 않음
+    /// - InputTriggerType.Toggle -> Grip 한 번으로 편하게 쥐고 유지(손가락 피로 방지), 다시 Grip으로 해제
     /// </summary>
     public class VRStickRigBootstrap : MonoBehaviour
     {
-        [Header("Stick Prefab & Pose Alignment")]
-        [SerializeField] private StickController stickPrefab;
-
-        [Tooltip("컨트롤러(Aim Pose 기준)에서 막대기 손잡이 위치 오프셋")]
-        [SerializeField] private Vector3 stickLocalPosition = new Vector3(0f, -0.015f, 0.0f);
-
-        [Tooltip("PICO 4 Ultra 컨트롤러를 드럼스틱처럼 쥐었을 때 자연스럽게 앞을 향하도록 하는 각도 오프셋(도)")]
-        [SerializeField] private Vector3 stickLocalEuler = new Vector3(15f, 0f, 0f);
-
-        [Header("Controller Visual Cleanup")]
-        [Tooltip("게임 씬에서는 각도가 어긋나 보일 수 있는 기본 Quest형 컨트롤러 모델 대신 VR 막대기만 깔끔하게 표시합니다.")]
-        [SerializeField] private bool hideDefaultControllerModels = true;
-
-        [Header("Stick Colors")]
-        [SerializeField] private Color leftStickGlow = new Color(0.15f, 0.85f, 1.0f);
-        [SerializeField] private Color rightStickGlow = new Color(1.0f, 0.55f, 0.12f);
+        [Header("Gameplay Locomotion Lock")]
+        [SerializeField] private bool disableLocomotionInGame = true;
 
         private Transform _leftController;
         private Transform _rightController;
+        private GameObject _leftTeleport;
+        private GameObject _rightTeleport;
+        private GameObject _locomotionRoot;
+        private NearFarInteractor[] _interactors;
+        private bool _isGameplayMode;
+
+        public bool IsGameplayMode => _isGameplayMode;
+
+        private void Awake()
+        {
+            ConfigureRigInteractors();
+            ApplyModeState();
+        }
 
         private void Start()
         {
-            BindBothControllers();
+            ConfigureRigInteractors();
+            ApplyModeState();
         }
 
-        public void BindBothControllers()
+        private void LateUpdate()
+        {
+            // OpenXR/XRI 초기화 직후 컨트롤러가 비활성화되는 현상 방지
+            if (_leftController != null && !_leftController.gameObject.activeSelf)
+            {
+                _leftController.gameObject.SetActive(true);
+            }
+            if (_rightController != null && !_rightController.gameObject.activeSelf)
+            {
+                _rightController.gameObject.SetActive(true);
+            }
+        }
+
+        public void SetGameplayMode(bool isGameplay)
+        {
+            _isGameplayMode = isGameplay;
+            if (_leftController == null || _rightController == null)
+            {
+                ConfigureRigInteractors();
+            }
+
+            // 게임에서 메뉴로 복귀할 때 들고 있던 그랩 스틱 선택 해제 (안전 정리)
+            if (!isGameplay && _interactors != null)
+            {
+                XRInteractionManager mgr = FindAnyObjectByType<XRInteractionManager>();
+                if (mgr != null)
+                {
+                    foreach (NearFarInteractor nfi in _interactors)
+                    {
+                        if (nfi != null && nfi.hasSelection)
+                        {
+                            mgr.CancelInteractorSelection((IXRSelectInteractor)nfi);
+                        }
+                    }
+                }
+            }
+
+            ApplyModeState();
+        }
+
+        private void ApplyModeState()
+        {
+            if (disableLocomotionInGame)
+            {
+                bool allowLocomotion = !_isGameplayMode;
+                if (_locomotionRoot != null) _locomotionRoot.SetActive(allowLocomotion);
+                if (_leftTeleport != null) _leftTeleport.SetActive(allowLocomotion);
+                if (_rightTeleport != null) _rightTeleport.SetActive(allowLocomotion);
+            }
+        }
+
+        public void ConfigureRigInteractors()
         {
             GameObject xrOrigin = GameObject.Find("XR Origin (XR Rig)");
-            Transform searchRoot = xrOrigin != null ? xrOrigin.transform : transform.root;
+            Transform root = xrOrigin != null ? xrOrigin.transform : transform;
 
-            _leftController = FindDeepChild(searchRoot, "Left Controller");
-            _rightController = FindDeepChild(searchRoot, "Right Controller");
-
-            EnsureControllerStick(_leftController, StickController.HandSide.Left, "LeftVRStick", leftStickGlow);
-            EnsureControllerStick(_rightController, StickController.HandSide.Right, "RightVRStick", rightStickGlow);
-        }
-
-        private void EnsureControllerStick(Transform controller, StickController.HandSide side, string stickName, Color glowColor)
-        {
-            if (controller == null)
+            XRInputModalityManager modalityMgr = root.GetComponent<XRInputModalityManager>();
+            if (modalityMgr != null)
             {
-                Debug.LogWarning($"[VRStickRigBootstrap] {side} Controller를 찾지 못했습니다.");
-                return;
+                modalityMgr.enabled = false;
             }
 
-            if (!controller.gameObject.activeSelf)
+            Transform locomotion = FindDeepChild(root, "Locomotion");
+            if (locomotion != null) _locomotionRoot = locomotion.gameObject;
+
+            _leftController = FindDeepChild(root, "Left Controller");
+            _rightController = FindDeepChild(root, "Right Controller");
+            if (_leftController != null)
             {
-                controller.gameObject.SetActive(true);
+                _leftController.gameObject.SetActive(true);
+                Transform tp = FindDeepChild(_leftController, "Teleport Interactor");
+                if (tp != null) _leftTeleport = tp.gameObject;
+            }
+            if (_rightController != null)
+            {
+                _rightController.gameObject.SetActive(true);
+                Transform tp = FindDeepChild(_rightController, "Teleport Interactor");
+                if (tp != null) _rightTeleport = tp.gameObject;
             }
 
-            // 기본 XRI Quest형 컨트롤러 비주얼은 게임 중 숨겨서 손-컨트롤러 각도 이질감 제거
-            if (hideDefaultControllerModels)
+            // 양손 NearFarInteractor에 Stick 레이어 그랩 + 손 고정(Near) + 드리프트 방지 설정 적용
+            int stickLayer = LayerMask.NameToLayer("Stick");
+            int stickBit = stickLayer >= 0 ? (1 << stickLayer) : 0;
+
+            _interactors = root.GetComponentsInChildren<NearFarInteractor>(true);
+            foreach (NearFarInteractor nfi in _interactors)
             {
-                HideControllerVisualChild(controller, side == StickController.HandSide.Left ? "Left Controller Visual" : "Right Controller Visual");
-                HideControllerVisualChild(controller, side == StickController.HandSide.Left ? "XR Controller Left" : "XR Controller Right");
+                if (nfi == null) continue;
+
+                // Grip 한 번 클릭으로 스틱을 안정적으로 쥐고 스윙 (다시 클릭 시 Dock 복귀)
+                nfi.selectActionTrigger = XRBaseInputInteractor.InputTriggerType.Toggle;
+                // 원거리에서 그랩해도 손잡이가 손 안으로 정확히 스냅되도록 Near 모드 설정
+                nfi.farAttachMode = InteractorFarAttachMode.Near;
+
+                if (stickBit != 0)
+                {
+                    if (nfi.nearInteractionCaster is SphereInteractionCaster sphereCaster)
+                    {
+                        sphereCaster.physicsLayerMask |= stickBit;
+                    }
+                    if (nfi.farInteractionCaster is CurveInteractionCaster curveCaster)
+                    {
+                        curveCaster.raycastMask |= stickBit;
+                    }
+                }
+
+                // 조이스틱 조작이나 모션 스태빌라이저로 인해 그랩한 스틱 위치가 틀어지는 현상 원천 차단
+                if (nfi.interactionAttachController is InteractionAttachController attachCtrl)
+                {
+                    attachCtrl.useManipulationInput = false;
+                    attachCtrl.motionStabilizationMode = MotionStabilizationMode.Never;
+                }
             }
-
-            StickController existing = controller.GetComponentInChildren<StickController>(true);
-            GameObject stickObj;
-
-            if (existing != null)
-            {
-                stickObj = existing.gameObject;
-                stickObj.SetActive(true);
-            }
-            else if (stickPrefab != null)
-            {
-                StickController spawned = Instantiate(stickPrefab, controller);
-                spawned.name = stickName;
-                stickObj = spawned.gameObject;
-            }
-            else
-            {
-                stickObj = BuildFallbackStickRuntime(controller, stickName);
-            }
-
-            stickObj.transform.localPosition = stickLocalPosition;
-            stickObj.transform.localRotation = Quaternion.Euler(stickLocalEuler);
-            stickObj.transform.localScale = Vector3.one;
-
-            StickController sc = stickObj.GetComponent<StickController>();
-            HapticImpulsePlayer haptic = controller.GetComponentInChildren<HapticImpulsePlayer>(true);
-            if (sc != null)
-            {
-                sc.ConfigureHand(side, haptic);
-            }
-
-            TintStickRod(stickObj.transform, glowColor);
-        }
-
-        private static void HideControllerVisualChild(Transform controller, string childName)
-        {
-            Transform visual = FindDeepChild(controller, childName);
-            if (visual != null)
-            {
-                visual.gameObject.SetActive(false);
-            }
-        }
-
-        private static void TintStickRod(Transform stickRoot, Color glowColor)
-        {
-            Transform rod = stickRoot.Find("RodMesh");
-            if (rod == null) return;
-            Renderer r = rod.GetComponent<Renderer>();
-            if (r == null) return;
-
-            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
-            r.GetPropertyBlock(mpb);
-            mpb.SetColor("_BaseColor", Color.Lerp(Color.white, glowColor, 0.55f));
-            mpb.SetColor("_EmissionColor", glowColor * 1.8f);
-            r.SetPropertyBlock(mpb);
-        }
-
-        private static GameObject BuildFallbackStickRuntime(Transform parent, string name)
-        {
-            GameObject root = new GameObject(name);
-            root.transform.SetParent(parent, false);
-
-            CapsuleCollider cap = root.AddComponent<CapsuleCollider>();
-            cap.isTrigger = false;
-            cap.direction = 2;
-            cap.radius = 0.035f;
-            cap.height = 0.52f;
-            cap.center = new Vector3(0f, 0f, 0.24f);
-
-            Rigidbody rb = root.AddComponent<Rigidbody>();
-            rb.isKinematic = true;
-            rb.useGravity = false;
-
-            root.AddComponent<StickController>();
-
-            GameObject handle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            handle.name = "HandleMesh";
-            handle.transform.SetParent(root.transform, false);
-            handle.transform.localPosition = new Vector3(0f, 0f, 0.02f);
-            handle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            handle.transform.localScale = new Vector3(0.036f, 0.09f, 0.036f);
-            Destroy(handle.GetComponent<Collider>());
-
-            GameObject rod = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            rod.name = "RodMesh";
-            rod.transform.SetParent(root.transform, false);
-            rod.transform.localPosition = new Vector3(0f, 0f, 0.30f);
-            rod.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            rod.transform.localScale = new Vector3(0.028f, 0.20f, 0.028f);
-            Destroy(rod.GetComponent<Collider>());
-
-            return root;
         }
 
         private static Transform FindDeepChild(Transform parent, string targetName)
@@ -169,11 +167,6 @@ namespace VRRhythmBeat.Interaction
                 if (found != null) return found;
             }
             return null;
-        }
-
-        public void Configure(StickController prefab)
-        {
-            stickPrefab = prefab;
         }
     }
 }

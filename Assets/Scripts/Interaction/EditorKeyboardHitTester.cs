@@ -11,7 +11,7 @@ namespace VRRhythmBeat.Interaction
     /// </summary>
     public class EditorKeyboardHitTester : MonoBehaviour
     {
-        [SerializeField] private HitPadButton[] hitPads = new HitPadButton[6];
+        [SerializeField] private HitPadButton[] hitPads = new HitPadButton[4];
         [SerializeField] private RhythmConductor conductor;
         [SerializeField] private bool enableKeyboardTest = true;
 
@@ -26,8 +26,6 @@ namespace VRRhythmBeat.Interaction
             CheckLaneKey(kb.digit2Key, 1);
             CheckLaneKey(kb.digit3Key, 2);
             CheckLaneKey(kb.digit4Key, 3);
-            CheckLaneKey(kb.digit5Key, 4);
-            CheckLaneKey(kb.digit6Key, 5);
 
             if (kb.rKey.wasPressedThisFrame && conductor != null)
             {

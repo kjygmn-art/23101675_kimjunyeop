@@ -116,7 +116,9 @@ namespace VRRhythmBeat.Core
 
             Quaternion baseRot = Quaternion.LookRotation(forwardToHorizon, Vector3.up);
             worldRot = baseRot * Quaternion.Euler(0f, 0f, laneRollDeg * rollWeight);
-            worldPos = basePos + (worldRot * Vector3.up) * heightOffset;
+            // 부모 콕핏 루트의 높이 보정(Auto Height Calibration) 이동량을 실시간 반영
+            Vector3 rootOffset = transform.position;
+            worldPos = basePos + rootOffset + (worldRot * Vector3.up) * heightOffset;
         }
 
         private float DistanceToParam(float dist)
