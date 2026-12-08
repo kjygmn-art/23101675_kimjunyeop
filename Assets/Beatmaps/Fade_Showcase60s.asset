@@ -1,0 +1,341 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c32d7b4b2f5cd4a46a6ed30c10973f47, type: 3}
+  m_Name: Fade_Showcase60s
+  m_EditorClassIdentifier: Assembly-CSharp::VRRhythmBeat.Core.BeatmapData
+  songTitle: FADE
+  artist: Alan Walker
+  difficultyLabel: DEMO 60s
+  description: 0:55 Highlight  |  Drop 1
+  bpm: 90
+  recommendedNoteSpeed: 8
+  audioClip: {fileID: 8300000, guid: 8ca52f0a5a0f69b45b8a3138d5e425e0, type: 3}
+  audioOffsetSeconds: 0
+  songStartOffsetSeconds: 72
+  songEndTimeSeconds: 126.5
+  notes:
+  - targetTime: 74.667
+    laneIndex: 0
+  - targetTime: 75
+    laneIndex: 3
+  - targetTime: 75.333
+    laneIndex: 0
+  - targetTime: 75.667
+    laneIndex: 3
+  - targetTime: 76
+    laneIndex: 0
+  - targetTime: 76.333
+    laneIndex: 3
+  - targetTime: 76.667
+    laneIndex: 0
+  - targetTime: 77
+    laneIndex: 3
+  - targetTime: 77.333
+    laneIndex: 1
+  - targetTime: 77.667
+    laneIndex: 2
+  - targetTime: 78
+    laneIndex: 1
+  - targetTime: 78.333
+    laneIndex: 3
+  - targetTime: 78.667
+    laneIndex: 0
+  - targetTime: 78.833
+    laneIndex: 2
+  - targetTime: 79
+    laneIndex: 1
+  - targetTime: 79.167
+    laneIndex: 3
+  - targetTime: 79.333
+    laneIndex: 0
+  - targetTime: 79.5
+    laneIndex: 2
+  - targetTime: 79.667
+    laneIndex: 1
+  - targetTime: 80
+    laneIndex: 0
+  - targetTime: 80
+    laneIndex: 3
+  - targetTime: 80.333
+    laneIndex: 2
+  - targetTime: 80.667
+    laneIndex: 3
+  - targetTime: 81
+    laneIndex: 0
+  - targetTime: 81.333
+    laneIndex: 3
+  - targetTime: 81.667
+    laneIndex: 0
+  - targetTime: 82
+    laneIndex: 3
+  - targetTime: 82.333
+    laneIndex: 0
+  - targetTime: 82.667
+    laneIndex: 3
+  - targetTime: 83
+    laneIndex: 0
+  - targetTime: 83.333
+    laneIndex: 3
+  - targetTime: 83.667
+    laneIndex: 0
+  - targetTime: 84
+    laneIndex: 3
+  - targetTime: 84.333
+    laneIndex: 0
+  - targetTime: 84.667
+    laneIndex: 3
+  - targetTime: 85
+    laneIndex: 0
+  - targetTime: 85.333
+    laneIndex: 1
+  - targetTime: 85.333
+    laneIndex: 2
+  - targetTime: 85.667
+    laneIndex: 0
+  - targetTime: 86
+    laneIndex: 3
+  - targetTime: 86.333
+    laneIndex: 0
+  - targetTime: 86.667
+    laneIndex: 2
+  - targetTime: 87
+    laneIndex: 0
+  - targetTime: 87.333
+    laneIndex: 3
+  - targetTime: 87.667
+    laneIndex: 0
+  - targetTime: 88
+    laneIndex: 3
+  - targetTime: 88.333
+    laneIndex: 0
+  - targetTime: 88.667
+    laneIndex: 3
+  - targetTime: 89
+    laneIndex: 0
+  - targetTime: 89.333
+    laneIndex: 3
+  - targetTime: 89.667
+    laneIndex: 0
+  - targetTime: 90
+    laneIndex: 3
+  - targetTime: 90.333
+    laneIndex: 0
+  - targetTime: 90.667
+    laneIndex: 1
+  - targetTime: 90.667
+    laneIndex: 2
+  - targetTime: 91
+    laneIndex: 0
+  - targetTime: 91.333
+    laneIndex: 3
+  - targetTime: 91.667
+    laneIndex: 0
+  - targetTime: 92
+    laneIndex: 3
+  - targetTime: 92.333
+    laneIndex: 0
+  - targetTime: 92.667
+    laneIndex: 3
+  - targetTime: 93
+    laneIndex: 0
+  - targetTime: 93.333
+    laneIndex: 3
+  - targetTime: 93.667
+    laneIndex: 0
+  - targetTime: 94
+    laneIndex: 3
+  - targetTime: 94.333
+    laneIndex: 0
+  - targetTime: 94.667
+    laneIndex: 3
+  - targetTime: 95
+    laneIndex: 0
+  - targetTime: 95.333
+    laneIndex: 3
+  - targetTime: 95.667
+    laneIndex: 0
+  - targetTime: 96
+    laneIndex: 1
+  - targetTime: 96
+    laneIndex: 2
+  - targetTime: 96.333
+    laneIndex: 0
+  - targetTime: 96.667
+    laneIndex: 3
+  - targetTime: 97
+    laneIndex: 0
+  - targetTime: 97.333
+    laneIndex: 3
+  - targetTime: 97.667
+    laneIndex: 0
+  - targetTime: 98
+    laneIndex: 3
+  - targetTime: 98.333
+    laneIndex: 0
+  - targetTime: 98.667
+    laneIndex: 3
+  - targetTime: 99
+    laneIndex: 0
+  - targetTime: 99.333
+    laneIndex: 3
+  - targetTime: 100
+    laneIndex: 1
+  - targetTime: 100.667
+    laneIndex: 3
+  - targetTime: 101
+    laneIndex: 0
+  - targetTime: 101.333
+    laneIndex: 1
+  - targetTime: 101.333
+    laneIndex: 2
+  - targetTime: 101.667
+    laneIndex: 3
+  - targetTime: 102
+    laneIndex: 0
+  - targetTime: 102.333
+    laneIndex: 2
+  - targetTime: 102.667
+    laneIndex: 1
+  - targetTime: 103
+    laneIndex: 3
+  - targetTime: 103.333
+    laneIndex: 0
+  - targetTime: 103.667
+    laneIndex: 2
+  - targetTime: 104
+    laneIndex: 3
+  - targetTime: 104.333
+    laneIndex: 1
+  - targetTime: 104.667
+    laneIndex: 3
+  - targetTime: 105
+    laneIndex: 0
+  - targetTime: 105.333
+    laneIndex: 3
+  - targetTime: 105.667
+    laneIndex: 1
+  - targetTime: 106
+    laneIndex: 3
+  - targetTime: 106.333
+    laneIndex: 0
+  - targetTime: 106.667
+    laneIndex: 1
+  - targetTime: 106.667
+    laneIndex: 2
+  - targetTime: 107
+    laneIndex: 0
+  - targetTime: 107.333
+    laneIndex: 3
+  - targetTime: 107.667
+    laneIndex: 0
+  - targetTime: 108
+    laneIndex: 2
+  - targetTime: 108.333
+    laneIndex: 0
+  - targetTime: 108.667
+    laneIndex: 3
+  - targetTime: 109
+    laneIndex: 0
+  - targetTime: 109.333
+    laneIndex: 3
+  - targetTime: 109.667
+    laneIndex: 1
+  - targetTime: 110
+    laneIndex: 3
+  - targetTime: 110.333
+    laneIndex: 0
+  - targetTime: 110.667
+    laneIndex: 3
+  - targetTime: 111
+    laneIndex: 1
+  - targetTime: 111.333
+    laneIndex: 3
+  - targetTime: 111.667
+    laneIndex: 0
+  - targetTime: 112
+    laneIndex: 1
+  - targetTime: 112
+    laneIndex: 2
+  - targetTime: 112.333
+    laneIndex: 0
+  - targetTime: 112.667
+    laneIndex: 3
+  - targetTime: 113
+    laneIndex: 1
+  - targetTime: 113.333
+    laneIndex: 3
+  - targetTime: 113.667
+    laneIndex: 0
+  - targetTime: 114
+    laneIndex: 3
+  - targetTime: 114.333
+    laneIndex: 1
+  - targetTime: 114.667
+    laneIndex: 3
+  - targetTime: 115
+    laneIndex: 0
+  - targetTime: 115.333
+    laneIndex: 3
+  - targetTime: 115.667
+    laneIndex: 1
+  - targetTime: 116
+    laneIndex: 3
+  - targetTime: 116.333
+    laneIndex: 0
+  - targetTime: 116.667
+    laneIndex: 3
+  - targetTime: 117
+    laneIndex: 0
+  - targetTime: 117.333
+    laneIndex: 1
+  - targetTime: 117.333
+    laneIndex: 2
+  - targetTime: 117.667
+    laneIndex: 0
+  - targetTime: 118
+    laneIndex: 3
+  - targetTime: 118.333
+    laneIndex: 1
+  - targetTime: 118.667
+    laneIndex: 2
+  - targetTime: 119
+    laneIndex: 0
+  - targetTime: 119.333
+    laneIndex: 3
+  - targetTime: 119.667
+    laneIndex: 0
+  - targetTime: 120
+    laneIndex: 3
+  - targetTime: 120.333
+    laneIndex: 0
+  - targetTime: 120.667
+    laneIndex: 3
+  - targetTime: 121
+    laneIndex: 0
+  - targetTime: 121.333
+    laneIndex: 3
+  - targetTime: 121.667
+    laneIndex: 1
+  - targetTime: 122
+    laneIndex: 3
+  - targetTime: 122.333
+    laneIndex: 0
+  - targetTime: 122.667
+    laneIndex: 2
+  - targetTime: 123
+    laneIndex: 1
+  - targetTime: 123.333
+    laneIndex: 2
+  - targetTime: 123.667
+    laneIndex: 1
+  - targetTime: 124
+    laneIndex: 3
